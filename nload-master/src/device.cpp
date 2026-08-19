@@ -17,6 +17,7 @@
 
 #include "device.h"
 #include "devreader.h"
+#include "devreader-xdp.h"
 #include "graph.h"
 #include <iostream>
 #include "setting.h"
@@ -46,6 +47,16 @@ void Device::update()
 
     if(dataFrame.isValid())
     {
+        // For the real interface carrying the XDP edge, the Incoming value
+        // should reflect only what the edge ALLOWED through (not the raw
+        // pre-drop NIC traffic). Outgoing stays the real device counter.
+        if(isXdpProtected())
+        {
+            unsigned long long allowed = 0, blocked = 0;
+            if(DevReaderXdp::getAllowedAndBlocked(allowed, blocked))
+                dataFrame.setTotalDataIn(allowed);
+        }
+
         /* Depending on the CPU architecture and the OS interface
          * used for reading the device statistics, the counts can
          * overflow. We monitor the overflows and fix them.
@@ -79,11 +90,7 @@ void Device::print(Window& window)
     }
     std::string interfaceName = m_devReader.getDeviceName(); // Get the interface name
     string ip4 = m_dataFrameOld.getIpV4();
-    if (m_devReader.getDeviceName() == "tun0") {
-        ip4 = "158.69.114.192";
-        interfaceName = "Izzyhosting";
-
-    }
+    const bool isXdp = isXdpDevice();
 
     if(!ip4.empty())
         window.print() << "Device " << interfaceName  << " [" << ip4 << "] (" << (m_deviceNumber + 1) << "/" << m_totalNumberOfDevices << "):" << endl;
@@ -93,35 +100,87 @@ void Device::print(Window& window)
     
     if(SettingStore::get("MultipleDevices"))
     {
-        window.print() << "XDP Incoming:";
-        window.print(window.getWidth() / 2) << "Outgoing:" << endl;
+        // xdp: Allowed (green) is the first panel, Blocked (red) the second
+        window.print() << (isXdp ? "Allowed:" : "Incoming:");
+        window.print(window.getWidth() / 2) << (isXdp ? "Blocked:" : "Outgoing:") << endl;
         
         int statusY = window.getY();
         
-        printStatisticsIn(window, 0, statusY);
-        printStatisticsOut(window, window.getWidth() / 2, statusY);
+        if(isXdp)
+        {
+            m_deviceGraphOut.setColorPair(GRAPH_COLOR_GREEN);
+            m_deviceGraphIn.setColorPair(GRAPH_COLOR_RED);
+            printStatisticsOut(window, 0, statusY);
+            printStatisticsIn(window, window.getWidth() / 2, statusY);
+        }
+        else
+        {
+            m_deviceGraphIn.setColorPair(GRAPH_COLOR_DEFAULT);
+            m_deviceGraphOut.setColorPair(GRAPH_COLOR_DEFAULT);
+            printStatisticsIn(window, 0, statusY);
+            printStatisticsOut(window, window.getWidth() / 2, statusY);
+        }
         
         window.print() << endl;
     }
     else
     {
-        window.print() << "XDP Incoming:" << endl;
-        
-        m_deviceGraphIn.setNumOfBars(window.getWidth() * 2 / 3);
-        m_deviceGraphIn.setHeightOfBars((window.getHeight() - window.getY() - 1) / 2);
-        m_deviceGraphIn.setMaxDeflection((unsigned long long) SettingStore::get("BarMaxIn") * 1024 / 8);
-        m_deviceGraphIn.print(window, 0, window.getY());
-        
-        printStatisticsIn(window, window.getWidth() * 2 / 3 + 2, window.getY() - 5);
-        window.print() << "Outgoing:" << endl;
-        
-        m_deviceGraphOut.setNumOfBars(window.getWidth() * 2 / 3);
-        m_deviceGraphOut.setHeightOfBars(window.getHeight() - window.getY());
-        m_deviceGraphOut.setMaxDeflection((unsigned long long) SettingStore::get("BarMaxOut") * 1024 / 8);
-        m_deviceGraphOut.print(window, 0, window.getY());
-        
-        printStatisticsOut(window, window.getWidth() * 2 / 3 + 2, window.getY() - 4);
+        // xdp: Allowed (green, Out data) on top, Blocked (red, In data) below
+        if(isXdp)
+        {
+            window.print() << "Allowed:" << endl;
+
+            m_deviceGraphOut.setNumOfBars(window.getWidth() * 2 / 3);
+            m_deviceGraphOut.setHeightOfBars((window.getHeight() - window.getY() - 1) / 2);
+            m_deviceGraphOut.setMaxDeflection(xdpGraphCeiling(m_deviceStatistics.getDataOutPerSecond()));
+            m_deviceGraphOut.setColorPair(GRAPH_COLOR_GREEN);
+            m_deviceGraphOut.print(window, 0, window.getY());
+
+            printStatisticsOut(window, window.getWidth() * 2 / 3 + 2, window.getY() - 5);
+
+            window.print() << "Blocked:" << endl;
+
+            m_deviceGraphIn.setNumOfBars(window.getWidth() * 2 / 3);
+            m_deviceGraphIn.setHeightOfBars(window.getHeight() - window.getY());
+            m_deviceGraphIn.setMaxDeflection(xdpGraphCeiling(m_deviceStatistics.getDataInPerSecond()));
+            m_deviceGraphIn.setColorPair(GRAPH_COLOR_RED);
+            m_deviceGraphIn.print(window, 0, window.getY());
+
+            printStatisticsIn(window, window.getWidth() * 2 / 3 + 2, window.getY() - 4);
+        }
+        else
+        {
+            window.print() << "Incoming:" << endl;
+
+            m_deviceGraphIn.setNumOfBars(window.getWidth() * 2 / 3);
+            m_deviceGraphIn.setHeightOfBars((window.getHeight() - window.getY() - 1) / 2);
+            m_deviceGraphIn.setMaxDeflection((unsigned long long) SettingStore::get("BarMaxIn") * 1024 / 8);
+            m_deviceGraphIn.setColorPair(GRAPH_COLOR_DEFAULT);
+            m_deviceGraphIn.print(window, 0, window.getY());
+
+            printStatisticsIn(window, window.getWidth() * 2 / 3 + 2, window.getY() - 5);
+            window.print() << "Outgoing:" << endl;
+
+            m_deviceGraphOut.setNumOfBars(window.getWidth() * 2 / 3);
+            m_deviceGraphOut.setHeightOfBars(window.getHeight() - window.getY());
+            m_deviceGraphOut.setMaxDeflection((unsigned long long) SettingStore::get("BarMaxOut") * 1024 / 8);
+            m_deviceGraphOut.setColorPair(GRAPH_COLOR_DEFAULT);
+            m_deviceGraphOut.print(window, 0, window.getY());
+
+            printStatisticsOut(window, window.getWidth() * 2 / 3 + 2, window.getY() - 4);
+        }
     }
+}
+
+// full-scale (bytes/s) for the xdp graphs: scale to the live rate so even a
+// low amount of blocked/allowed traffic produces visible bars, with a floor
+// so an idle graph is still legible
+unsigned long long Device::xdpGraphCeiling(unsigned long long rateBytesPerSecond)
+{
+    unsigned long long ceiling = rateBytesPerSecond * 2;
+    if(ceiling < 8 * 1024)
+        ceiling = 8 * 1024; // ~64 kbit/s floor
+    return ceiling;
 }
 
 void Device::setDeviceNumber(int deviceNumber)
@@ -187,8 +246,7 @@ void Device::printDataValue(Window& window, int x, int y, const std::string& des
 }
 
 
-double getTrafficMbps() {
-    const string interfaceName = "tun0";
+double getTrafficMbps(const string& interfaceName) {
     const string path = "/sys/class/net/" + interfaceName + "/statistics/";
 
     ifstream rxFile(path + "rx_bytes");
@@ -219,10 +277,10 @@ double getTrafficMbps() {
     return rxMbps;
 }
 
-std::string Device::determineTrafficStatus() {
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-
-    double traffic_in_mbps = getTrafficMbps();
+std::string Device::determineTrafficStatus(unsigned long long dataInPerSecond) {
+    // Base the verdict on the traffic actually shown (for the XDP-protected
+    // interface this is the ALLOWED rate, not the dirty pre-drop rx).
+    double traffic_in_mbps = dataInPerSecond * 8.0 / (1024 * 1024);
     
     if (traffic_in_mbps > 50) {
       return "Under Attack";
@@ -234,19 +292,49 @@ std::string Device::determineTrafficStatus() {
 void Device::printStatisticsIn(Window& window, int x, int y) {
     printTrafficValue(window, x, y, "Curr", m_deviceStatistics.getDataInPerSecond());
     printTrafficValue(window, x, y + 1, "Avg", m_deviceStatistics.getDataInAverage());
-    printTrafficValue(window, x, y + 2, "Min", m_deviceStatistics.getDataInMin());
-    // Print max traffic since nload start
-    printTrafficValue(window, x, y + 3, "Max", m_deviceStatistics.getDataInMax());
-    std::string inStatus = determineTrafficStatus();
-    window.print(x, y + 4) << "In Status: " << inStatus << endl;
+    if(isXdpDevice())
+    {
+        // separate lines so both totals render in full even in the narrow
+        // stats column; Min/Max are dropped because xdp has no rate history
+        printDataValue(window, x, y + 2, "Blocked", m_dataFrameOld.getTotalDataIn(), true);
+        printDataValue(window, x, y + 3, "Allowed", m_dataFrameOld.getTotalDataOut(), true);
+    }
+    else
+    {
+        printTrafficValue(window, x, y + 2, "Min", m_deviceStatistics.getDataInMin());
+        printTrafficValue(window, x, y + 3, "Max", m_deviceStatistics.getDataInMax());
+        std::string inStatus = determineTrafficStatus(m_deviceStatistics.getDataInPerSecond());
+        window.print(x, y + 4) << "In Status: " << inStatus << endl;
+    }
 }
 
 void Device::printStatisticsOut(Window& window, int x, int y)
 {
     printTrafficValue(window, x, y, "Curr", m_deviceStatistics.getDataOutPerSecond());
     printTrafficValue(window, x, y + 1, "Avg", m_deviceStatistics.getDataOutAverage());
-    printTrafficValue(window, x, y + 2, "Min", m_deviceStatistics.getDataOutMin());
-    printTrafficValue(window, x, y + 3, "Max", m_deviceStatistics.getDataOutMax());
-    std::string inStatus = determineTrafficStatus();
-    window.print(x, y + 4) << "Out Status: " << inStatus << endl;
+    if(isXdpDevice())
+    {
+        printDataValue(window, x, y + 2, "Blocked", m_dataFrameOld.getTotalDataIn(), true);
+        printDataValue(window, x, y + 3, "Allowed", m_dataFrameOld.getTotalDataOut(), true);
+    }
+    else
+    {
+        printTrafficValue(window, x, y + 2, "Min", m_deviceStatistics.getDataOutMin());
+        printTrafficValue(window, x, y + 3, "Max", m_deviceStatistics.getDataOutMax());
+        std::string inStatus = determineTrafficStatus(m_deviceStatistics.getDataOutPerSecond());
+        window.print(x, y + 4) << "Out Status: " << inStatus << endl;
+    }
+}
+
+bool Device::isXdpDevice() const
+{
+    // the dedicated verdict device (fake "xdp" entry) renders Allowed/Blocked
+    return m_devReader.getDeviceName() == DevReaderXdp::getDeviceName();
+}
+
+bool Device::isXdpProtected() const
+{
+    const std::string name = m_devReader.getDeviceName();
+    const std::string protectedIface = DevReaderXdp::getProtectedInterface();
+    return !protectedIface.empty() && name == protectedIface;
 }

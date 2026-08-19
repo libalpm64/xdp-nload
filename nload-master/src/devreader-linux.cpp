@@ -10,6 +10,7 @@
 #include "devreader-linux.h"
 #include "devreader-linux-proc.h"
 #include "devreader-linux-sys.h"
+#include "devreader-xdp.h"
 
 #include <string>
 #include <list>
@@ -23,11 +24,19 @@ bool DevReaderLinux::isAvailable()
 
 list<string> DevReaderLinux::findAllDevices()
 {
+    list<string> interfaceNames;
+
     if(DevReaderLinuxSys::isAvailable())
-        return DevReaderLinuxSys::findAllDevices();
+        interfaceNames = DevReaderLinuxSys::findAllDevices();
     else if(DevReaderLinuxProc::isAvailable())
-        return DevReaderLinuxProc::findAllDevices();
+        interfaceNames = DevReaderLinuxProc::findAllDevices();
     else
-        return list<string>();
+        return interfaceNames;
+
+    // append the fake XDP verdict device (no-op unless enabled via env)
+    if(DevReaderXdp::isEnabled() && !DevReaderXdp::getDeviceName().empty())
+        interfaceNames.push_back(DevReaderXdp::getDeviceName());
+
+    return interfaceNames;
 }
 

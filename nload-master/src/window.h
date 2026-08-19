@@ -107,6 +107,9 @@ class Window
         // print a char to the window
         virtual void print(char text, int new_x = -1, int new_y = -1);
 
+        // set the ncurses color pair for subsequent output (0 = default)
+        virtual void setColor(int colorPair);
+
         // print via stream to the window
         virtual WindowStream& print(int x = -1, int y = -1);
         

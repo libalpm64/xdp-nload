@@ -501,6 +501,14 @@ void init()
     nonl();
     cbreak();
     
+    // color pairs used by the xdp graph bars (green = allowed, red = blocked)
+    if(has_colors())
+    {
+        start_color();
+        init_pair(GRAPH_COLOR_GREEN, COLOR_GREEN, COLOR_BLACK);
+        init_pair(GRAPH_COLOR_RED, COLOR_RED, COLOR_BLACK);
+    }
+    
     // create main window
     m_mainWindow.show(0, 0, Screen::width(), Screen::height());
 }

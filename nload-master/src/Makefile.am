@@ -34,7 +34,8 @@ if HAVE_LINUX
 nload_SOURCES += \
 	devreader-linux.cpp devreader-linux.h			\
 	devreader-linux-proc.cpp devreader-linux-proc.h \
-	devreader-linux-sys.cpp devreader-linux-sys.h
+	devreader-linux-sys.cpp devreader-linux-sys.h \
+	devreader-xdp.cpp devreader-xdp.h
 endif
 
 if HAVE_SOLARIS

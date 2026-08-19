@@ -23,7 +23,7 @@
 using namespace std;
 
 Graph::Graph()
-    : m_heightOfBars(5), m_maxDeflection(10 * 1024 * 1024 / 8)
+    : m_heightOfBars(5), m_maxDeflection(10 * 1024 * 1024 / 8), m_colorPair(GRAPH_COLOR_DEFAULT)
 {
 }
 
@@ -49,6 +49,11 @@ void Graph::setMaxDeflection(unsigned long long maxDeflection)
     m_maxDeflection = maxDeflection;
 }
 
+void Graph::setColorPair(int colorPair)
+{
+    m_colorPair = colorPair;
+}
+
 // new traffic measurement has been made => update the graph's value list
 void Graph::update(unsigned long long value)
 {
@@ -66,6 +71,7 @@ void Graph::update(unsigned long long value)
 void Graph::print(Window& window, int x, int y)
 {
     window.setXY(x, y);
+    window.setColor(m_colorPair);
     
     // cycle through through the lines
     for(unsigned int l = 0; l < m_heightOfBars; l++)
@@ -98,6 +104,7 @@ void Graph::print(Window& window, int x, int y)
         window.setX(x);
     }
     
+    window.setColor(GRAPH_COLOR_DEFAULT);
 }
 
 // reset all traffic values in the graph to zero

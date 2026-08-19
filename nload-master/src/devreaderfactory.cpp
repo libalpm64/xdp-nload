@@ -26,6 +26,7 @@
 #include "devreader-linux-sys.h"
 #include "devreader-linux.h"
 #include "devreader-solaris.h"
+#include "devreader-xdp.h"
 
 #include <string>
 #include <list>
@@ -113,7 +114,10 @@ DevReader* DevReaderFactory::createDevReader(const string& deviceName)
 #elif defined HAVE_HPUX
     reader = new DevReaderHpux(deviceName);
 #elif defined HAVE_LINUX
-    if(DevReaderLinuxSys::isAvailable())
+    // the fake XDP verdict device has no /sys/class/net entry, handle it here
+    if(DevReaderXdp::isEnabled() && deviceName == DevReaderXdp::getDeviceName())
+        reader = new DevReaderXdp(deviceName);
+    else if(DevReaderLinuxSys::isAvailable())
         reader = new DevReaderLinuxSys(deviceName);
     else if(DevReaderLinuxProc::isAvailable())
         reader = new DevReaderLinuxProc(deviceName);

@@ -37,7 +37,7 @@ class Device
         void print(Window&);
         void setDeviceNumber(int deviceNumber);
         void setTotalNumberOfDevices(int totalNumberOfDevices);
-        std::string determineTrafficStatus();
+        std::string determineTrafficStatus(unsigned long long dataInPerSecond);
 
         
     private:
@@ -48,6 +48,11 @@ class Device
         
         void printStatisticsIn(Window& window, int x, int y);
         void printStatisticsOut(Window& window, int x, int y);
+
+        bool isXdpDevice() const;
+        // true when this is the real interface that carries the XDP edge
+        bool isXdpProtected() const;
+        unsigned long long xdpGraphCeiling(unsigned long long rateBytesPerSecond);
 
         int m_deviceNumber;
         int m_totalNumberOfDevices;

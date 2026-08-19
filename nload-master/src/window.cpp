@@ -246,6 +246,18 @@ void Window::print(char text, int new_x, int new_y)
     mvwaddch(m_window, new_y, new_x, text);
 }
 
+// set the ncurses color pair for subsequent output (0 = reset to default)
+void Window::setColor(int colorPair)
+{
+    if(!m_window)
+        return;
+
+    if(colorPair)
+        wattron(m_window, COLOR_PAIR((short) colorPair));
+    else
+        wattrset(m_window, A_NORMAL);
+}
+
 // print via stream to window
 Window::WindowStream& Window::print(int x, int y)
 {
